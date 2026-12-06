@@ -13,6 +13,13 @@
     <properties>
         <!-- This is the runnable app, so spring-boot:run should start it. -->
         <spring-boot.run.skip>false</spring-boot.run.skip>
+
+        <!-- Contract snapshot, captured from the running app on every build (see the plugins below). -->
+        <contract.snapshot.file>product-v${project.version}.yaml</contract.snapshot.file>
+        <contract.snapshot.dir>${project.basedir}/../../contract-validator/src/main/resources/contracts/product-service</contract.snapshot.dir>
+        <!-- Not 8083, so a build also works while the service is running locally. -->
+        <contract.snapshot.port>18083</contract.snapshot.port>
+        <contract.snapshot.jmx-port>9083</contract.snapshot.jmx-port>
     </properties>
 
     <dependencies>
@@ -43,9 +50,91 @@
 
     <build>
         <plugins>
+            <!-- 1. pre-integration-test: start the app on a side port.
+                 3. post-integration-test: stop it again. -->
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>start-for-contract-snapshot</id>
+                        <goals>
+                            <goal>start</goal>
+                        </goals>
+                        <configuration>
+                            <arguments>
+                                <argument>--server.port=${contract.snapshot.port}</argument>
+                                <!-- Stable key order, so an unchanged API gives an identical file. -->
+                                <argument>--springdoc.writer-with-order-by-keys=true</argument>
+                            </arguments>
+                            <jmxPort>${contract.snapshot.jmx-port}</jmxPort>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>stop-after-contract-snapshot</id>
+                        <goals>
+                            <goal>stop</goal>
+                        </goals>
+                        <configuration>
+                            <jmxPort>${contract.snapshot.jmx-port}</jmxPort>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- 2. integration-test: save the live contract to target/contract/. -->
+            <plugin>
+                <groupId>org.springdoc</groupId>
+                <artifactId>springdoc-openapi-maven-plugin</artifactId>
+                <version>1.6</version>
+                <executions>
+                    <execution>
+                        <id>generate-contract-snapshot</id>
+                        <phase>integration-test</phase>
+                        <goals>
+                            <goal>generate</goal>
+                        </goals>
+                    </execution>
+                </executions>
+                <configuration>
+                    <apiDocsUrl>http://localhost:${contract.snapshot.port}/v3/api-docs.yaml</apiDocsUrl>
+                    <outputDir>${project.build.directory}/contract</outputDir>
+                    <outputFileName>${contract.snapshot.file}</outputFileName>
+                </configuration>
+            </plugin>
+
+            <!-- 4. verify: publish the snapshot to contract-validator. A released version's
+                 snapshot is never overwritten: if the API changed but the version did not,
+                 the build fails, because consumers pinned to this version would break. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>publish-contract-snapshot</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <target>
+                                <property name="snapshot.generated" value="${project.build.directory}/contract/${contract.snapshot.file}"/>
+                                <property name="snapshot.published" value="${contract.snapshot.dir}/${contract.snapshot.file}"/>
+                                <condition property="snapshot.changed">
+                                    <and>
+                                        <available file="${snapshot.published}"/>
+                                        <not>
+                                            <filesmatch file1="${snapshot.generated}" file2="${snapshot.published}" textfile="true"/>
+                                        </not>
+                                    </and>
+                                </condition>
+                                <fail if="snapshot.changed"
+                                      message="The API changed but version ${project.version} already has a snapshot (${snapshot.published}). Bump the version in the parent pom.xml."/>
+                                <copy file="${snapshot.generated}" tofile="${snapshot.published}" overwrite="false"/>
+                            </target>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

@@ -1,0 +1,39 @@
+openapi: 3.1.0
+info:
+  title: OpenAPI definition
+  version: v0
+servers:
+- description: Generated server url
+  url: http://localhost:18082
+paths:
+  /warehouses/{warehouseId}:
+    get:
+      operationId: getWarehouse
+      parameters:
+      - in: path
+        name: warehouseId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Warehouse"
+          description: OK
+      tags:
+      - warehouse-controller
+components:
+  schemas:
+    Warehouse:
+      type: object
+      properties:
+        country:
+          type: string
+        currency:
+          type: string
+        name:
+          type: string
+        warehouseId:
+          type: string
