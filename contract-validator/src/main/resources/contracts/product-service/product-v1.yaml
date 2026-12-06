@@ -1,0 +1,44 @@
+openapi: 3.0.3
+
+info:
+  title: Product Service API
+  version: 1.0.0
+
+paths:
+  /products/{productId}:
+    get:
+      summary: Get product details
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          schema:
+            type: string
+
+      responses:
+        '200':
+          description: Product found
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - productId
+                  - name
+                  - category
+                  - warehouseId
+                  - inStock
+                properties:
+                  productId:
+                    type: string
+                  name:
+                    type: string
+                  category:
+                    type: string
+                  warehouseId:
+                    type: string
+                  inStock:
+                    type: boolean
+
+        '404':
+          description: Product not found

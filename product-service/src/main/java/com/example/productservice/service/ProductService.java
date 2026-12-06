@@ -1,0 +1,33 @@
+package com.example.productservice.service;
+
+import com.example.productservice.model.Product;
+import org.springframework.stereotype.Service;
+
+@Service
+public class ProductService {
+
+    public Product getProduct(String productId) {
+
+        if ("KB-100".equalsIgnoreCase(productId)) {
+            return new Product(
+                    "KB-100",
+                    "Mechanical Keyboard",
+                    "ELECTRONICS",
+                    "WH-SEA",
+                    true
+            );
+        }
+
+        if ("MS-200".equalsIgnoreCase(productId)) {
+            return new Product(
+                    "MS-200",
+                    "Wireless Mouse",
+                    "ELECTRONICS",
+                    "WH-LON",
+                    true
+            );
+        }
+
+        return null;
+    }
+}

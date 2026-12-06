@@ -1,0 +1,42 @@
+openapi: 3.0.3
+
+info:
+  title: Warehouse Service API
+  version: 1.0.0
+
+paths:
+  /warehouses/{warehouseId}:
+    get:
+      summary: Get warehouse details
+
+      parameters:
+        - name: warehouseId
+          in: path
+          required: true
+          schema:
+            type: string
+
+      responses:
+        '200':
+          description: Warehouse found
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - warehouseId
+                  - name
+                  - country
+                  - currency
+                properties:
+                  warehouseId:
+                    type: string
+                  name:
+                    type: string
+                  country:
+                    type: string
+                  currency:
+                    type: string
+
+        '404':
+          description: Warehouse not found

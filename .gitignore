@@ -1,0 +1,17 @@
+# macOS
+.DS_Store
+
+# IDE
+.idea/
+.vscode/
+
+# Java / Maven
+target/
+*.class
+
+# Gradle
+.gradle/
+build/
+
+# Logs
+*.log

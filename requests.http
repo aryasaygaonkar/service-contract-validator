@@ -1,0 +1,26 @@
+### Create an order for a keyboard
+
+POST http://localhost:8081/orders
+Content-Type: application/json
+
+{
+  "productId": "KB-100",
+  "quantity": 2,
+  "price": 49.99
+}
+
+
+### Validate product-service against its first snapshot (1.0.0)
+GET http://localhost:8090/contracts/product-service/validate
+
+### Validate product-service against a specific snapshot version
+GET http://localhost:8090/contracts/product-service/validate?version=2.0.0
+
+### Validate warehouse-service
+GET http://localhost:8090/contracts/warehouse-service/validate
+
+### Validate everything order-service depends on (pinned versions from the registry)
+GET http://localhost:8090/contracts/validate-all?consumer=order-service
+
+### Live OpenAPI contract of a service
+GET http://localhost:8090/contracts/product-service/current
