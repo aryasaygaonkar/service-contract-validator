@@ -18,4 +18,5 @@ public class Product {
     private String category;
     private String warehouseId;
     private boolean inStock;
+    private String inStockString;
 }

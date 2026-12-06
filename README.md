@@ -1,6 +1,6 @@
 # Service Contract Validator
 
-A small Spring Boot project that detects **breaking API changes** between microservices. It compares each service's live OpenAPI spec against a stored contract snapshot, and can check every dependency recorded in a registry at the version it is pinned to.
+A small Spring Boot project that detects **breaking API changes** between microservices. It compares each service's live OpenAPI spec against a stored contract snapshot, and can check every dependency of every consumer at the version that consumer was actually built against.
 
 ## Modules
 
@@ -38,7 +38,7 @@ Everything the validator needs is in `contract-validator/src/main/resources/`:
 
 - `application.yml` lists the services that can be validated: base URL and the contract snapshots available for each.
 - `contracts/` holds the snapshot files (OpenAPI YAML).
-- `dependency-registry/dependencies.yaml` records which service depends on which contract version of which other service. It is read at startup, and the app refuses to start if it references a service or version that isn't configured.
+- `application.yml` also lists the **consumers** to check (e.g. `order-service`). Their pinned versions are **not** written by hand anywhere: each consumer publishes them at `GET /actuator/info` under `contract-dependencies`, and Maven fills them in from the consumer's own `pom.xml` (`<product.version>`, `<warehouse.version>`) at build time. Upgrading a client jar in the pom automatically changes what the validator checks, so the two can't drift.
 
 ### What counts as breaking
 
@@ -55,9 +55,9 @@ Compared on the 200 response of every endpoint in the snapshot:
 | --- | --- |
 | `GET /contracts/{service}/validate` | List breaking changes for one service. Optional `?version=`, defaults to the first snapshot configured |
 | `GET /contracts/{service}/current` | The service's live OpenAPI document |
-| `GET /contracts/validate-all` | Validate every dependency in the registry at its pinned version. Optional `?consumer=order-service` |
+| `GET /contracts/validate-all` | Ask each consumer which provider versions it uses, then validate each one. Optional `?consumer=order-service` |
 
-`validate-all` returns a report with an overall `compatible` flag and, per dependency, a status of `OK`, `BREAKING`, or `ERROR` (service unreachable, unknown version, ...).
+`validate-all` returns a report with an overall `compatible` flag and, per dependency, a status of `OK`, `BREAKING`, or `ERROR` (consumer or provider unreachable, or the consumer uses a version that has no recorded snapshot).
 
 ## Run it
 
@@ -92,6 +92,6 @@ To see a real failure, change `inStock` from `boolean` to `String` in `product/p
 1. Make sure it exposes `/v3/api-docs` (for example with springdoc).
 2. Save its OpenAPI YAML under `contract-validator/src/main/resources/contracts/<service>/`.
 3. Add an entry under `contracts.services` in `application.yml` with its `base-url` and the snapshot `version` and `file`.
-4. Optionally pin it in `dependency-registry/dependencies.yaml` so `validate-all` checks it.
+4. For a new **consumer**: add `spring-boot-starter-actuator`, publish `info.contract-dependencies.<service>=@<property>.version@` in its `application.properties`, and list it under `contracts.consumers` in `application.yml`.
 
 No code changes needed.

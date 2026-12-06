@@ -6,8 +6,13 @@ server:
   port: 8090
 
 contracts:
-  # Which contract version each service is pinned to (consumer -> provider@version)
-  registry: dependency-registry/dependencies.yaml
+  # Consumers to check. Their pinned provider versions are NOT written here:
+  # they are read live from each consumer's /actuator/info
+  # (info.contract-dependencies.<service>=<version>), which Maven fills in
+  # from the consumer's pom.xml at build time. One source of truth, no drift.
+  consumers:
+    order-service:
+      base-url: http://localhost:8081
 
   # Services that can be validated. To add one: give it a base URL
   # (it must expose /v3/api-docs) and at least one snapshot file.
@@ -17,6 +22,8 @@ contracts:
       snapshots:
         - version: 1.0.0
           file: contracts/product-service/product-v1.yaml
+        - version: 1.1.0
+          file: contracts/product-service/product-v1.1.yaml
         - version: 2.0.0
           file: contracts/product-service/product-v2.yaml
 

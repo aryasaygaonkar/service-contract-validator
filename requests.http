@@ -19,7 +19,7 @@ GET http://localhost:8090/contracts/product-service/validate?version=2.0.0
 ### Validate warehouse-service
 GET http://localhost:8090/contracts/warehouse-service/validate
 
-### Validate everything order-service depends on (pinned versions from the registry)
+### Validate everything order-service depends on (pinned versions read live from its /actuator/info)
 GET http://localhost:8090/contracts/validate-all?consumer=order-service
 
 ### Live OpenAPI contract of a service

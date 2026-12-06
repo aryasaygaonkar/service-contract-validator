@@ -14,8 +14,8 @@ public class ProductService {
                     "Mechanical Keyboard",
                     "ELECTRONICS",
                     "WH-SEA",
-                    true
-            );
+                    true,
+                    "yes");
         }
 
         if ("MS-200".equalsIgnoreCase(productId)) {
@@ -24,7 +24,8 @@ public class ProductService {
                     "Wireless Mouse",
                     "ELECTRONICS",
                     "WH-LON",
-                    true
+                    false,
+                    "no"
             );
         }
 

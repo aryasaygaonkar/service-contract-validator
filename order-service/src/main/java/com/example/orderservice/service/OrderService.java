@@ -25,7 +25,13 @@ public class OrderService {
 
         Product product = productClient.getProduct(request.getProductId());
 
-        if (product == null || !product.isInStock()) {
+        // if (product == null || !product.isInStock()) {
+        //     throw new IllegalArgumentException(
+        //             "Product is out of stock"
+        //     );
+        // }
+
+        if (product == null || !"yes".equalsIgnoreCase(product.getInStockString())) {
             throw new IllegalArgumentException(
                     "Product is out of stock"
             );

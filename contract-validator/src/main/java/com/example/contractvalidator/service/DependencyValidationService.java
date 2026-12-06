@@ -2,7 +2,6 @@ package com.example.contractvalidator.service;
 
 import com.example.contractvalidator.model.DependencyResult;
 import com.example.contractvalidator.model.ValidationReport;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -10,65 +9,43 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Validates every dependency recorded in the registry,
- * each at the contract version it is pinned to.
+ * Validates every dependency each consumer reports for itself,
+ * each at the contract version that consumer was built against.
  */
 @Service
 public class DependencyValidationService {
 
     private final ContractService contractService;
-    private final RegistryService registryService;
+    private final DependencyDiscoveryService discoveryService;
 
     public DependencyValidationService(
             ContractService contractService,
-            RegistryService registryService) {
+            DependencyDiscoveryService discoveryService) {
 
         this.contractService = contractService;
-        this.registryService = registryService;
+        this.discoveryService = discoveryService;
     }
 
     public ValidationReport validateAll(String consumer) {
 
-        List<RegistryService.Dependency> dependencies =
-                registryService.getDependencies(consumer);
-
-        if (consumer != null
-                && !consumer.isBlank()
-                && dependencies.isEmpty()) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND,
-                    "No dependencies registered for consumer: "
-                            + consumer);
-        }
-
         List<DependencyResult> results = new ArrayList<>();
 
-        for (RegistryService.Dependency dependency : dependencies) {
+        for (DependencyDiscoveryService.Discovery discovery :
+                discoveryService.discover(consumer)) {
 
-            try {
-                List<String> breakingChanges =
-                        contractService.validate(
-                                dependency.service(),
-                                dependency.version());
-
+            // Consumer unreachable or not publishing its versions:
+            // we cannot prove it is safe, so it is not OK.
+            if (discovery.error() != null) {
                 results.add(new DependencyResult(
-                        dependency.consumer(),
-                        dependency.service(),
-                        dependency.version(),
-                        breakingChanges.isEmpty() ? "OK" : "BREAKING",
-                        breakingChanges,
-                        null));
+                        discovery.consumer(), null, null,
+                        "ERROR", List.of(), discovery.error()));
+                continue;
+            }
 
-            } catch (ResponseStatusException e) {
+            for (DependencyDiscoveryService.Dependency dependency :
+                    discovery.dependencies()) {
 
-                results.add(new DependencyResult(
-                        dependency.consumer(),
-                        dependency.service(),
-                        dependency.version(),
-                        "ERROR",
-                        List.of(),
-                        e.getReason()));
+                results.add(validate(dependency));
             }
         }
 
@@ -76,5 +53,35 @@ public class DependencyValidationService {
                 .allMatch(result -> "OK".equals(result.status()));
 
         return new ValidationReport(compatible, results);
+    }
+
+    private DependencyResult validate(
+            DependencyDiscoveryService.Dependency dependency) {
+
+        try {
+            List<String> breakingChanges =
+                    contractService.validate(
+                            dependency.service(),
+                            dependency.version());
+
+            return new DependencyResult(
+                    dependency.consumer(),
+                    dependency.service(),
+                    dependency.version(),
+                    breakingChanges.isEmpty() ? "OK" : "BREAKING",
+                    breakingChanges,
+                    null);
+
+        } catch (ResponseStatusException e) {
+
+            // e.g. the consumer uses a version with no recorded snapshot
+            return new DependencyResult(
+                    dependency.consumer(),
+                    dependency.service(),
+                    dependency.version(),
+                    "ERROR",
+                    List.of(),
+                    e.getReason());
+        }
     }
 }

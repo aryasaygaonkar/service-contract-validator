@@ -27,8 +27,6 @@ public class ContractController {
         this.dependencyValidationService = dependencyValidationService;
     }
 
-    // Compare one service's live contract with a stored snapshot.
-    // "version" is optional and defaults to the first snapshot configured.
     @GetMapping("/{service}/validate")
     public List<String> validate(
             @PathVariable("service") String service,
@@ -45,7 +43,7 @@ public class ContractController {
         return contractService.loadCurrentContract(service);
     }
 
-    // Validate every dependency in the registry at its pinned version.
+    // Validate every dependency each consumer reports (via /actuator/info) at its pinned version.
     // Optionally limit to one consumer, e.g. ?consumer=order-service
     @GetMapping("/validate-all")
     public ValidationReport validateAll(
