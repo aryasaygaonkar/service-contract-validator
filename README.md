@@ -6,10 +6,31 @@ A small Spring Boot project that detects **breaking API changes** between micros
 
 | Module | Port | Purpose |
 | --- | --- | --- |
-| `order-service` | 8081 | Creates orders; calls product and warehouse services |
-| `warehouse-service` | 8082 | `GET /warehouses/{warehouseId}` |
-| `product-service` | 8083 | `GET /products/{productId}` |
+| `order-service` | 8081 | Creates orders; calls product and warehouse services through their client jars |
+| `warehouse/warehouse-service` | 8082 | `GET /warehouses/{warehouseId}` |
+| `product/product-service` | 8083 | `GET /products/{productId}` |
 | `contract-validator` | 8090 | Validates live contracts against snapshots |
+
+### Versioned api / client / service modules
+
+Each provider (`product`, `warehouse`) is a Maven multi-module project, released under one version:
+
+```
+product/
+├── pom.xml            parent: version 1.0.0, packaging pom
+├── product-api/       Product DTO only (the contract in Java form)
+├── product-client/    ProductClient (Spring HTTP interface), depends on product-api
+└── product-service/   the Spring Boot app, depends on product-api
+```
+
+`order-service` does not keep its own copies of `Product` / `Warehouse`. It depends on
+`product-client` and `warehouse-client` at pinned versions (`product.version`, `warehouse.version`
+in its `pom.xml`), the same way teams consume each other's jars from Nexus/Artifactory.
+Here the local Maven repository (`~/.m2`) plays that role: `./mvnw install` publishes a version.
+
+Pinning protects compile time only. If `product-service` is deployed at a newer, breaking
+version while `order-service` still uses the old client, both compile fine and the call fails
+at runtime. That is the gap the contract validator closes.
 
 ## How it works
 
@@ -40,11 +61,18 @@ Compared on the 200 response of every endpoint in the snapshot:
 
 ## Run it
 
-Start each service in its own terminal (Java 17+):
+Java 17+. First publish the provider jars to your local Maven repository (`~/.m2`):
 
 ```bash
-cd product-service && ./mvnw spring-boot:run
-cd warehouse-service && ./mvnw spring-boot:run
+cd product && ./mvnw clean install
+cd warehouse && ./mvnw clean install
+```
+
+Then start each service in its own terminal:
+
+```bash
+cd product && ./mvnw -pl product-service spring-boot:run
+cd warehouse && ./mvnw -pl warehouse-service spring-boot:run
 cd order-service && ./mvnw spring-boot:run
 cd contract-validator && ./mvnw spring-boot:run
 ```
@@ -52,12 +80,12 @@ cd contract-validator && ./mvnw spring-boot:run
 Then try the calls in `requests.http`, or:
 
 ```bash
-curl localhost:8090/contracts/product-service/validate        # []
-curl localhost:8090/contracts/validate-all                     # compatible: true
-curl localhost:8090/contracts/product-service/validate?version=2.0.0   # reports a type change
+curl localhost:8090/contracts/product-service/validate        
+curl localhost:8090/contracts/validate-all                     
+curl localhost:8090/contracts/product-service/validate?version=2.0.0   
 ```
 
-To see a real failure, change `inStock` from `boolean` to `String` in `product-service`, restart it, and validate again.
+To see a real failure, change `inStock` from `boolean` to `String` in `product/product-api`, bump the version in `product/pom.xml` to `2.0.0`, run `./mvnw clean install` in `product/`, restart `product-service`, and validate again. `order-service` is still pinned to `1.0.0`.
 
 ## Adding another service
 

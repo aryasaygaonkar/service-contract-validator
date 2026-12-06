@@ -1,9 +1,9 @@
 package com.example.orderservice.service;
 
-import com.example.orderservice.client.WarehouseClient;
-import com.example.orderservice.client.ProductClient;
-import com.example.orderservice.model.Warehouse;
-import com.example.orderservice.model.Product;
+import com.example.warehouse.client.WarehouseClient;
+import com.example.product.client.ProductClient;
+import com.example.warehouse.api.Warehouse;
+import com.example.product.api.Product;
 import com.example.orderservice.model.Order;
 import com.example.orderservice.model.OrderRequest;
 import org.springframework.stereotype.Service;
