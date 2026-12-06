@@ -42,12 +42,34 @@ Everything the validator needs is in `contract-validator/src/main/resources/`:
 
 ### What counts as breaking
 
-Compared on the 200 response of every endpoint in the snapshot:
+Rule of thumb: a provider may **send more and ask for less**, but never send less or demand more.
 
-- an endpoint (method + path) is removed
-- a response field is removed
-- a response field's type changes
-- a new required response field is added
+Checked for every endpoint in the snapshot, **all the way into nested objects and list items**
+(changes are reported with their full path, e.g. `dimensions.weightKg` or `tags[]`):
+
+| Area | Breaking | Safe |
+| --- | --- | --- |
+| Endpoints | endpoint (method + path) removed | new endpoint |
+| Responses (every status code the snapshot documents: 200, 404, ...) | field removed, field type changed, new required field, a success (2xx) response removed | new optional field |
+| Parameters (path / query / header) | new required parameter, optional parameter becomes required, type changed | new optional parameter, parameter removed, required becomes optional |
+| Request body | body becomes required, new required field, optional field becomes required, type changed | field removed, new optional field |
+
+Error responses are only compared when both the snapshot and the live contract document them
+(springdoc documents error responses only when the controller is annotated for them).
+
+The rules are covered by unit tests in `contract-validator/src/test/.../ContractServiceTest.java`
+(`cd contract-validator && ./mvnw test`).
+
+### Errors from order-service
+
+`POST /orders` returns a proper status and a JSON body `{"status", "error", "message"}`:
+
+| Status | When |
+| --- | --- |
+| 404 | unknown `productId` |
+| 409 | product out of stock |
+| 502 | product/warehouse service down, or it returned a response order-service can't read (e.g. a breaking contract change) |
+| 500 | anything else (a bug in order-service, e.g. a product pointing at a missing warehouse) |
 
 ## Endpoints
 

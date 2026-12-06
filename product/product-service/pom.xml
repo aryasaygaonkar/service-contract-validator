@@ -10,6 +10,11 @@
     <artifactId>product-service</artifactId>
     <name>product-service</name>
 
+    <properties>
+        <!-- This is the runnable app, so spring-boot:run should start it. -->
+        <spring-boot.run.skip>false</spring-boot.run.skip>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>com.example</groupId>

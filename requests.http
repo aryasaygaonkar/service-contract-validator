@@ -10,6 +10,26 @@ Content-Type: application/json
 }
 
 
+### Order for an unknown product -> 404
+POST http://localhost:8081/orders
+Content-Type: application/json
+
+{
+  "productId": "XX-999",
+  "quantity": 1,
+  "price": 10.0
+}
+
+### Order for an out-of-stock product -> 409
+POST http://localhost:8081/orders
+Content-Type: application/json
+
+{
+  "productId": "MS-200",
+  "quantity": 1,
+  "price": 25.0
+}
+
 ### Validate product-service against its first snapshot (1.0.0)
 GET http://localhost:8090/contracts/product-service/validate
 

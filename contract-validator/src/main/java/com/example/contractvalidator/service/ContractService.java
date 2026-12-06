@@ -171,49 +171,39 @@ public class ContractService {
         }
     }
 
-    // -----------------------------
-    // Get paths
-    // -----------------------------
+    // =====================================================
+    // Reading a contract
+    // =====================================================
 
     @SuppressWarnings("unchecked")
-    public Map<String, Object> getPaths(
-            Map<String, Object> contract) {
+    public Map<String, Object> getPaths(Map<String, Object> contract) {
 
-        return (Map<String, Object>) contract.get("paths");
+        Object paths = contract == null ? null : contract.get("paths");
+
+        return paths instanceof Map
+                ? (Map<String, Object>) paths
+                : Map.of();
     }
 
-    // -----------------------------
-    // Get all endpoints
-    // -----------------------------
-
+    /** Every endpoint as "METHOD /path", e.g. "GET /products/{productId}". */
     @SuppressWarnings("unchecked")
-    public Set<String> getEndpoints(
-            Map<String, Object> contract) {
+    public Set<String> getEndpoints(Map<String, Object> contract) {
 
-        Map<String, Object> paths =
-                getPaths(contract);
+        Set<String> endpoints = new LinkedHashSet<>();
 
-        Set<String> endpoints =
-                new LinkedHashSet<>();
+        for (Map.Entry<String, Object> entry : getPaths(contract).entrySet()) {
 
-        for (Map.Entry<String, Object> entry :
-                paths.entrySet()) {
+            if (!(entry.getValue() instanceof Map)) {
+                continue;
+            }
 
-            String path = entry.getKey();
-
-            Map<String, Object> methods =
-                    (Map<String, Object>) entry.getValue();
+            Map<String, Object> methods = (Map<String, Object>) entry.getValue();
 
             for (String method : methods.keySet()) {
 
-                // Ignore OpenAPI metadata such as parameters
+                // Skip non-endpoint keys such as "parameters" or "summary"
                 if (isHttpMethod(method)) {
-
-                    endpoints.add(
-                            method.toUpperCase()
-                                    + " "
-                                    + path
-                    );
+                    endpoints.add(method.toUpperCase() + " " + entry.getKey());
                 }
             }
         }
@@ -224,335 +214,464 @@ public class ContractService {
     private boolean isHttpMethod(String method) {
 
         return switch (method.toLowerCase()) {
-            case "get", "post", "put",
-                 "patch", "delete",
-                 "head", "options",
-                 "trace" -> true;
-
+            case "get", "post", "put", "patch", "delete",
+                 "head", "options", "trace" -> true;
             default -> false;
         };
     }
 
-    // -----------------------------
-    // Get operation
-    // -----------------------------
-
+    /** The section describing one endpoint, e.g. the "get" under "/products/{productId}". */
     @SuppressWarnings("unchecked")
     public Map<String, Object> getOperation(
             Map<String, Object> contract,
             String path,
             String method) {
 
-        Map<String, Object> paths =
-                getPaths(contract);
+        Map<String, Object> pathItem = asMap(getPaths(contract).get(path));
 
-        Map<String, Object> pathDefinition =
-                (Map<String, Object>) paths.get(path);
-
-        if (pathDefinition == null) {
-            return null;
-        }
-
-        return (Map<String, Object>)
-                pathDefinition.get(
-                        method.toLowerCase()
-                );
+        return pathItem == null
+                ? null
+                : asMap(pathItem.get(method.toLowerCase()));
     }
 
-    // -----------------------------
-    // Resolve the 200 response schema
-    // -----------------------------
-
+    /**
+     * Generated contracts (springdoc) point to shared definitions:
+     * {"$ref": "#/components/schemas/Product"}. Follow the pointer
+     * so hand-written and generated contracts can be compared the same way.
+     */
     @SuppressWarnings("unchecked")
-    private Map<String, Object> getResponseSchema(
+    private Map<String, Object> resolveRef(
             Map<String, Object> contract,
-            String path,
-            String method) {
+            Map<String, Object> node) {
 
-        Map<String, Object> operation =
-                getOperation(contract, path, method);
+        // A pointer can lead to another pointer, so follow a few hops at most.
+        for (int hop = 0; node != null && hop < 10; hop++) {
 
-        if (operation == null) {
-            return null;
+            if (!(node.get("$ref") instanceof String ref) || !ref.startsWith("#/")) {
+                return node;
+            }
+
+            Object target = contract;
+
+            for (String part : ref.substring(2).split("/")) {
+                target = target instanceof Map
+                        ? ((Map<String, Object>) target).get(part)
+                        : null;
+            }
+
+            node = asMap(target);
         }
 
-        Map<String, Object> responses =
-                (Map<String, Object>) operation.get("responses");
+        return node;
+    }
 
-        if (responses == null) {
-            return null;
-        }
+    /** The JSON schema inside a "content" block (request body or response). */
+    private Map<String, Object> contentSchema(
+            Map<String, Object> contract,
+            Map<String, Object> holder) {
 
-        // For our MVP, use the 200 response.
-        Map<String, Object> response200 =
-                (Map<String, Object>) responses.get("200");
-
-        if (response200 == null) {
-            return null;
-        }
-
-        Map<String, Object> content =
-                (Map<String, Object>) response200.get("content");
+        Map<String, Object> content = holder == null ? null : asMap(holder.get("content"));
 
         if (content == null || content.isEmpty()) {
             return null;
         }
 
-        // Hand-written contracts use application/json,
-        // generated ones (springdoc) may use */*
-        Object mediaType = content.get("application/json");
+        // Hand-written contracts use application/json, springdoc may use */*
+        Map<String, Object> mediaType = asMap(content.get("application/json"));
 
         if (mediaType == null) {
-            mediaType = content.values().iterator().next();
+            mediaType = asMap(content.values().iterator().next());
         }
 
-        if (mediaType == null) {
-            return null;
-        }
-
-        Map<String, Object> schema =
-                (Map<String, Object>)
-                        ((Map<String, Object>) mediaType).get("schema");
-
-        return resolveRef(contract, schema);
+        return mediaType == null
+                ? null
+                : resolveRef(contract, asMap(mediaType.get("schema")));
     }
 
-    // Generated contracts describe schemas as
-    // {"$ref": "#/components/schemas/Name"}.
-    // Follow the reference so both styles compare equally.
+    /** Path-level and endpoint-level parameters, keyed by "in:name" (e.g. "query:category"). */
     @SuppressWarnings("unchecked")
-    private Map<String, Object> resolveRef(
+    private Map<String, Map<String, Object>> getParameters(
             Map<String, Object> contract,
-            Map<String, Object> schema) {
+            String path,
+            Map<String, Object> operation) {
 
-        if (schema == null) {
-            return null;
+        List<Object> declared = new ArrayList<>();
+
+        Map<String, Object> pathItem = asMap(getPaths(contract).get(path));
+
+        if (pathItem != null && pathItem.get("parameters") instanceof List<?> pathLevel) {
+            declared.addAll(pathLevel);
         }
 
-        Object ref = schema.get("$ref");
-
-        if (!(ref instanceof String refString)
-                || !refString.startsWith("#/")) {
-            return schema;
+        if (operation != null && operation.get("parameters") instanceof List<?> endpointLevel) {
+            declared.addAll(endpointLevel);
         }
 
-        Object node = contract;
+        Map<String, Map<String, Object>> parameters = new LinkedHashMap<>();
 
-        for (String part : refString.substring(2).split("/")) {
+        for (Object item : declared) {
 
-            if (!(node instanceof Map)) {
-                return null;
+            Map<String, Object> parameter = resolveRef(contract, asMap(item));
+
+            if (parameter != null) {
+                // Endpoint-level entries come last, so they override path-level ones.
+                parameters.put(parameter.get("in") + ":" + parameter.get("name"), parameter);
             }
-
-            node = ((Map<String, Object>) node).get(part);
         }
 
-        return node instanceof Map
-                ? (Map<String, Object>) node
-                : null;
+        return parameters;
     }
 
-    // -----------------------------
-    // Get response fields
-    // -----------------------------
+    /** Responses keyed by status code as text ("200", "404"), whatever the source format. */
+    private Map<String, Object> getResponses(Map<String, Object> operation) {
 
-    @SuppressWarnings("unchecked")
-    public Map<String, String> getResponseFields(
-            Map<String, Object> contract,
-            String path,
-            String method) {
+        Map<String, Object> byStatus = new LinkedHashMap<>();
 
-        Map<String, String> fields = new LinkedHashMap<>();
-
-        Map<String, Object> schema =
-                getResponseSchema(contract, path, method);
-
-        if (schema == null) {
-            return fields;
+        // YAML may read an unquoted 200 as a number, JSON always as text,
+        // so read the keys as plain objects and turn them into text.
+        if (operation != null && operation.get("responses") instanceof Map<?, ?> responses) {
+            for (Map.Entry<?, ?> entry : responses.entrySet()) {
+                byStatus.put(String.valueOf(entry.getKey()), entry.getValue());
+            }
         }
 
-        Map<String, Object> properties =
-                (Map<String, Object>) schema.get("properties");
-
-        if (properties == null) {
-            return fields;
-        }
-
-        for (Map.Entry<String, Object> field :
-                properties.entrySet()) {
-
-            Map<String, Object> definition =
-                    (Map<String, Object>) field.getValue();
-
-            fields.put(
-                    field.getKey(),
-                    (String) definition.get("type")
-            );
-        }
-
-        return fields;
+        return byStatus;
     }
 
-    // -----------------------------
-    // Get required response fields
-    // -----------------------------
+    // =====================================================
+    // Comparing two contracts
+    // =====================================================
 
-    @SuppressWarnings("unchecked")
-    public Set<String> getRequiredResponseFields(
-            Map<String, Object> contract,
-            String path,
-            String method) {
+    /** Data the provider SENDS (response) or RECEIVES (request): the rules are opposite. */
+    private enum Direction { RESPONSE, REQUEST }
 
-        Map<String, Object> schema =
-                getResponseSchema(contract, path, method);
+    /** Guard against schemas that refer to themselves (e.g. a category with sub-categories). */
+    private static final int MAX_DEPTH = 20;
 
-        if (schema == null) {
-            return new LinkedHashSet<>();
-        }
-
-        List<String> required =
-                (List<String>) schema.get("required");
-
-        if (required == null) {
-            return new LinkedHashSet<>();
-        }
-
-        return new LinkedHashSet<>(required);
-    }
-
-    // -----------------------------
-    // Compare contracts
-    // -----------------------------
-
+    /**
+     * Lists every change in currentContract that would break a consumer
+     * written against oldContract. Empty list = compatible.
+     *
+     * Rule of thumb: a provider may SEND more and ASK for less,
+     * but never send less or demand more.
+     */
     public List<String> compare(
             Map<String, Object> oldContract,
             Map<String, Object> currentContract) {
 
-        List<String> breakingChanges =
-                new ArrayList<>();
+        List<String> breaking = new ArrayList<>();
 
-        Set<String> oldEndpoints =
-                getEndpoints(oldContract);
+        Set<String> currentEndpoints = getEndpoints(currentContract);
 
-        Set<String> currentEndpoints =
-                getEndpoints(currentContract);
+        for (String endpoint : getEndpoints(oldContract)) {
 
-        // 1. Detect removed endpoints
-        for (String oldEndpoint : oldEndpoints) {
-
-            if (!currentEndpoints.contains(oldEndpoint)) {
-
-                breakingChanges.add(
-                        "BREAKING: Endpoint removed: "
-                                + oldEndpoint
-                );
-            }
-        }
-
-        // 2. Compare endpoints that still exist
-        for (String endpoint : oldEndpoints) {
-
+            // 1. An endpoint consumers call has disappeared
             if (!currentEndpoints.contains(endpoint)) {
+                breaking.add("BREAKING: Endpoint removed: " + endpoint);
                 continue;
             }
 
-            String[] parts =
-                    endpoint.split(" ", 2);
-
+            String[] parts = endpoint.split(" ", 2);
             String method = parts[0];
             String path = parts[1];
 
-            Map<String, String> oldFields =
-                    getResponseFields(
-                            oldContract,
-                            path,
-                            method
-                    );
+            Map<String, Object> oldOperation = getOperation(oldContract, path, method);
+            Map<String, Object> currentOperation = getOperation(currentContract, path, method);
 
-            Map<String, String> currentFields =
-                    getResponseFields(
-                            currentContract,
-                            path,
-                            method
-                    );
+            // 2. What consumers must send
+            compareParameters(oldContract, oldOperation, currentContract, currentOperation,
+                    path, endpoint, breaking);
+            compareRequestBody(oldContract, oldOperation, currentContract, currentOperation,
+                    endpoint, breaking);
 
-            Set<String> oldRequired =
-                    getRequiredResponseFields(
-                            oldContract,
-                            path,
-                            method
-                    );
+            // 3. What consumers get back, for every status code (200, 404, ...)
+            compareResponses(oldContract, oldOperation, currentContract, currentOperation,
+                    endpoint, breaking);
+        }
 
-            Set<String> currentRequired =
-                    getRequiredResponseFields(
-                            currentContract,
-                            path,
-                            method
-                    );
+        return breaking;
+    }
 
-            // 3. Removed fields
-            for (String field :
-                    oldFields.keySet()) {
+    // ---------- parameters (path / query / header) ----------
 
-                if (!currentFields.containsKey(field)) {
+    private void compareParameters(
+            Map<String, Object> oldContract, Map<String, Object> oldOperation,
+            Map<String, Object> currentContract, Map<String, Object> currentOperation,
+            String path, String endpoint, List<String> breaking) {
 
-                    breakingChanges.add(
-                            "BREAKING: Response field removed: "
-                                    + field
-                                    + " from "
-                                    + endpoint
-                    );
+        Map<String, Map<String, Object>> oldParameters =
+                getParameters(oldContract, path, oldOperation);
+        Map<String, Map<String, Object>> currentParameters =
+                getParameters(currentContract, path, currentOperation);
+
+        // A parameter the provider no longer reads is harmless: old consumers
+        // still send it and it is ignored. So only look at current parameters.
+        for (Map.Entry<String, Map<String, Object>> entry : currentParameters.entrySet()) {
+
+            Map<String, Object> current = entry.getValue();
+            Map<String, Object> old = oldParameters.get(entry.getKey());
+
+            String name = current.get("in") + " parameter '" + current.get("name") + "'";
+            boolean requiredNow = isTrue(current.get("required"));
+
+            if (old == null) {
+                // Old consumers don't know about it, so they won't send it
+                if (requiredNow) {
+                    breaking.add("BREAKING: New required " + name + " in " + endpoint);
                 }
+                continue;
             }
 
-            // 4. Changed field types
-            for (String field :
-                    oldFields.keySet()) {
+            if (requiredNow && !isTrue(old.get("required"))) {
+                breaking.add("BREAKING: Optional " + name + " became required in " + endpoint);
+            }
+
+            compareSchemas(
+                    oldContract, asMap(old.get("schema")),
+                    currentContract, asMap(current.get("schema")),
+                    name, Direction.REQUEST, " in " + endpoint, breaking, 0);
+        }
+    }
+
+    // ---------- request body ----------
+
+    private void compareRequestBody(
+            Map<String, Object> oldContract, Map<String, Object> oldOperation,
+            Map<String, Object> currentContract, Map<String, Object> currentOperation,
+            String endpoint, List<String> breaking) {
+
+        Map<String, Object> oldBody = oldOperation == null
+                ? null : resolveRef(oldContract, asMap(oldOperation.get("requestBody")));
+        Map<String, Object> currentBody = currentOperation == null
+                ? null : resolveRef(currentContract, asMap(currentOperation.get("requestBody")));
+
+        // The provider no longer reads a body: old consumers sending one are fine
+        if (currentBody == null) {
+            return;
+        }
+
+        boolean requiredNow = isTrue(currentBody.get("required"));
+
+        if (oldBody == null) {
+            if (requiredNow) {
+                breaking.add("BREAKING: Request body is now required in " + endpoint);
+            }
+            return;
+        }
+
+        if (requiredNow && !isTrue(oldBody.get("required"))) {
+            breaking.add("BREAKING: Optional request body became required in " + endpoint);
+        }
+
+        compareSchemas(
+                oldContract, contentSchema(oldContract, oldBody),
+                currentContract, contentSchema(currentContract, currentBody),
+                "", Direction.REQUEST, " in " + endpoint + " request body", breaking, 0);
+    }
+
+    // ---------- responses ----------
+
+    private void compareResponses(
+            Map<String, Object> oldContract, Map<String, Object> oldOperation,
+            Map<String, Object> currentContract, Map<String, Object> currentOperation,
+            String endpoint, List<String> breaking) {
+
+        Map<String, Object> oldResponses = getResponses(oldOperation);
+        Map<String, Object> currentResponses = getResponses(currentOperation);
+
+        for (String status : oldResponses.keySet()) {
+
+            Map<String, Object> oldResponse =
+                    resolveRef(oldContract, asMap(oldResponses.get(status)));
+            Map<String, Object> currentResponse =
+                    resolveRef(currentContract, asMap(currentResponses.get(status)));
+
+            if (currentResponse == null) {
+                // A success response vanishing is breaking. An error response that is
+                // no longer documented is not flagged: springdoc only documents error
+                // responses when the code annotates them, so this would be noise.
+                if (status.startsWith("2")) {
+                    breaking.add("BREAKING: Success response " + status
+                            + " removed from " + endpoint);
+                }
+                continue;
+            }
+
+            String where = " from " + endpoint
+                    + ("200".equals(status) ? "" : " (" + status + " response)");
+
+            compareSchemas(
+                    oldContract, contentSchema(oldContract, oldResponse),
+                    currentContract, contentSchema(currentContract, currentResponse),
+                    "", Direction.RESPONSE, where, breaking, 0);
+        }
+    }
+
+    // ---------- one schema against another, all the way down ----------
+
+    /**
+     * Compares two schemas and walks into nested objects and list items,
+     * so a change deep inside (e.g. dimensions.weightKg) is found too.
+     *
+     * @param fieldPath where we are, e.g. "dimensions.weightKg" or "tags[]"
+     * @param where     text appended to every message, e.g. " from GET /products/{productId}"
+     */
+    private void compareSchemas(
+            Map<String, Object> oldContract, Map<String, Object> oldSchema,
+            Map<String, Object> currentContract, Map<String, Object> currentSchema,
+            String fieldPath, Direction direction, String where,
+            List<String> breaking, int depth) {
+
+        oldSchema = resolveRef(oldContract, oldSchema);
+        currentSchema = resolveRef(currentContract, currentSchema);
+
+        if (oldSchema == null || currentSchema == null || depth > MAX_DEPTH) {
+            return;
+        }
+
+        String side = direction == Direction.RESPONSE ? "Response" : "Request";
+        String oldType = typeOf(oldSchema);
+        String currentType = typeOf(currentSchema);
+
+        // A type change breaks both directions
+        if (oldType != null && currentType != null && !oldType.equals(currentType)) {
+            breaking.add("BREAKING: " + side + " field type changed: "
+                    + (fieldPath.isEmpty() ? "(whole body)" : fieldPath)
+                    + " (" + oldType + " → " + currentType + ")" + where);
+            return; // what's inside is no longer comparable
+        }
+
+        // Lists: compare what each item looks like
+        if ("array".equals(currentType != null ? currentType : oldType)) {
+            compareSchemas(
+                    oldContract, asMap(oldSchema.get("items")),
+                    currentContract, asMap(currentSchema.get("items")),
+                    fieldPath + "[]", direction, where, breaking, depth + 1);
+            return;
+        }
+
+        Map<String, Object> oldFields = asMap(oldSchema.get("properties"));
+        Map<String, Object> currentFields = asMap(currentSchema.get("properties"));
+
+        if (oldFields == null && currentFields == null) {
+            return; // a plain value (string, number, ...): nothing inside
+        }
+
+        if (oldFields == null) {
+            oldFields = Map.of();
+        }
+        if (currentFields == null) {
+            currentFields = Map.of();
+        }
+
+        Set<String> oldRequired = requiredOf(oldSchema);
+        Set<String> currentRequired = requiredOf(currentSchema);
+
+        if (direction == Direction.RESPONSE) {
+
+            // Consumers may read any field they were promised
+            for (String field : oldFields.keySet()) {
+
+                String child = join(fieldPath, field);
 
                 if (!currentFields.containsKey(field)) {
+                    breaking.add("BREAKING: Response field removed: " + child + where);
                     continue;
                 }
 
-                String oldType =
-                        oldFields.get(field);
+                compareSchemas(
+                        oldContract, asMap(oldFields.get(field)),
+                        currentContract, asMap(currentFields.get(field)),
+                        child, direction, where, breaking, depth + 1);
+            }
 
-                String currentType =
-                        currentFields.get(field);
-
-                if (oldType != null
-                        && currentType != null
-                        && !oldType.equals(currentType)) {
-
-                    breakingChanges.add(
-                            "BREAKING: Response field type changed: "
-                                    + field
-                                    + " ("
-                                    + oldType
-                                    + " → "
-                                    + currentType
-                                    + ")"
-                                    + " from "
-                                    + endpoint
-                    );
+            for (String field : currentRequired) {
+                if (!oldRequired.contains(field)) {
+                    breaking.add("BREAKING: New required response field added: "
+                            + join(fieldPath, field) + where);
                 }
             }
 
-            // 5. New required fields
-            for (String field :
-                    currentRequired) {
+        } else {
 
-                if (!oldRequired.contains(field)) {
+            // Consumers only send the fields they knew about.
+            // Removed request fields are harmless (they're ignored);
+            // newly REQUIRED ones are what break old consumers.
+            for (String field : currentFields.keySet()) {
 
-                    breakingChanges.add(
-                            "BREAKING: New required response field added: "
-                                    + field
-                                    + " to "
-                                    + endpoint
-                    );
+                String child = join(fieldPath, field);
+                boolean requiredNow = currentRequired.contains(field);
+
+                if (!oldFields.containsKey(field)) {
+                    if (requiredNow) {
+                        breaking.add("BREAKING: New required request field: " + child + where);
+                    }
+                    continue;
+                }
+
+                if (requiredNow && !oldRequired.contains(field)) {
+                    breaking.add("BREAKING: Request field became required: " + child + where);
+                }
+
+                compareSchemas(
+                        oldContract, asMap(oldFields.get(field)),
+                        currentContract, asMap(currentFields.get(field)),
+                        child, direction, where, breaking, depth + 1);
+            }
+        }
+    }
+
+    // ---------- small helpers ----------
+
+    /** "string", "integer", "object", "array", ... (handles OpenAPI 3.1's ["string","null"]). */
+    private String typeOf(Map<String, Object> schema) {
+
+        Object type = schema.get("type");
+
+        if (type instanceof String text) {
+            return text;
+        }
+
+        if (type instanceof List<?> types) {
+            for (Object candidate : types) {
+                if (!"null".equals(candidate)) {
+                    return String.valueOf(candidate);
                 }
             }
         }
 
-        return breakingChanges;
+        if (schema.containsKey("properties")) {
+            return "object";
+        }
+
+        if (schema.containsKey("items")) {
+            return "array";
+        }
+
+        return null;
+    }
+
+    private Set<String> requiredOf(Map<String, Object> schema) {
+
+        Set<String> required = new LinkedHashSet<>();
+
+        if (schema.get("required") instanceof List<?> names) {
+            names.forEach(name -> required.add(String.valueOf(name)));
+        }
+
+        return required;
+    }
+
+    private static String join(String parent, String field) {
+        return parent.isEmpty() ? field : parent + "." + field;
+    }
+
+    private static boolean isTrue(Object value) {
+        return Boolean.TRUE.equals(value);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> asMap(Object value) {
+        return value instanceof Map ? (Map<String, Object>) value : null;
     }
 }

@@ -16,6 +16,10 @@
 
     <properties>
         <java.version>17</java.version>
+        <!-- `./mvnw spring-boot:run` from this folder would otherwise try to start
+             every module, starting with this parent, which has no main class.
+             Skip it everywhere; only the -service module turns it back on. -->
+        <spring-boot.run.skip>true</spring-boot.run.skip>
     </properties>
 
     <modules>
