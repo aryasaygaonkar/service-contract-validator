@@ -51,7 +51,7 @@ Everything the validator needs is in `contract-validator/src/main/resources/`:
 
 A released version's snapshot is never overwritten. If one already exists for the version and the API is different, **the build fails** and asks you to bump the version, because consumers pinned to that version would break. Rebuilding an unchanged API is a no-op.
 
-A new snapshot needs no config change: restart the validator and `SnapshotRegistry` finds it (the startup log lists the versions found per service). Only a file whose name doesn't carry its version, such as the older `product-v1.yaml` and `product-v2.yaml`, has to be listed under `snapshots` in `application.yml`; such an entry wins over a discovered file of the same version.
+A new snapshot needs no config change: restart the validator and `SnapshotRegistry` finds it (the startup log lists the versions found per service). `application.yml` holds only each service's name and base URL. (A file whose name doesn't carry its version can still be listed under `snapshots` there; such an entry wins over a discovered file of the same version.)
 
 ### What counts as breaking
 
