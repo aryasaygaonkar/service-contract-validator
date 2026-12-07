@@ -11,24 +11,47 @@ import java.util.Map;
 /**
  * Binds the "contracts" section of application.yml:
  * which services can be validated, where their live OpenAPI
- * document lives, and which contract snapshots exist for them.
+ * document lives, which contract snapshots exist for them,
+ * and which consumers to discover dependencies from.
  */
 @Component
 @ConfigurationProperties(prefix = "contracts")
 public class ContractsProperties {
 
-    /** Classpath location of the dependency registry file. */
-    private String registry;
+    /** Consumers whose dependencies are discovered live, keyed by name. */
+    private Map<String, ConsumerConfig> consumers = new LinkedHashMap<>();
 
     /** Validatable services, keyed by service name. */
     private Map<String, ServiceConfig> services = new LinkedHashMap<>();
 
-    public String getRegistry() {
-        return registry;
+    public Map<String, ConsumerConfig> getConsumers() {
+        return consumers;
     }
 
-    public void setRegistry(String registry) {
-        this.registry = registry;
+    public void setConsumers(Map<String, ConsumerConfig> consumers) {
+        this.consumers = consumers;
+    }
+
+    public static class ConsumerConfig {
+
+        private String baseUrl;
+        private String infoPath = "/actuator/info";
+
+        public String getBaseUrl() {
+            return baseUrl;
+        }
+
+        public void setBaseUrl(String baseUrl) {
+            this.baseUrl = baseUrl;
+        }
+
+        public String getInfoPath() {
+            return infoPath;
+        }
+
+        public void setInfoPath(String infoPath) {
+            this.infoPath = infoPath;
+        }
     }
 
     public Map<String, ServiceConfig> getServices() {

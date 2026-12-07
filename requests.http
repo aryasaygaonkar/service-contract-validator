@@ -10,6 +10,26 @@ Content-Type: application/json
 }
 
 
+### Order for an unknown product -> 404
+POST http://localhost:8081/orders
+Content-Type: application/json
+
+{
+  "productId": "XX-999",
+  "quantity": 1,
+  "price": 10.0
+}
+
+### Order for an out-of-stock product -> 409
+POST http://localhost:8081/orders
+Content-Type: application/json
+
+{
+  "productId": "MS-200",
+  "quantity": 1,
+  "price": 25.0
+}
+
 ### Validate product-service against its first snapshot (1.0.0)
 GET http://localhost:8090/contracts/product-service/validate
 
@@ -19,7 +39,7 @@ GET http://localhost:8090/contracts/product-service/validate?version=2.0.0
 ### Validate warehouse-service
 GET http://localhost:8090/contracts/warehouse-service/validate
 
-### Validate everything order-service depends on (pinned versions from the registry)
+### Validate everything order-service depends on (pinned versions read live from its /actuator/info)
 GET http://localhost:8090/contracts/validate-all?consumer=order-service
 
 ### Live OpenAPI contract of a service

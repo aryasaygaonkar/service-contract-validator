@@ -1,8 +1,0 @@
-services:
-  order-service:
-    dependencies:
-      - service: product-service
-        contractVersion: 1.0.0
-
-      - service: warehouse-service
-        contractVersion: 1.0.0

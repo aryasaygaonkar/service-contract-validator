@@ -1,0 +1,43 @@
+openapi: 3.1.0
+info:
+  title: OpenAPI definition
+  version: v0
+servers:
+- description: Generated server url
+  url: http://localhost:18083
+paths:
+  /products/{productId}:
+    get:
+      operationId: getProduct
+      parameters:
+      - in: path
+        name: productId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/Product"
+          description: OK
+      tags:
+      - product-controller
+components:
+  schemas:
+    Product:
+      type: object
+      properties:
+        category:
+          type: string
+        inStock:
+          type: boolean
+        inStockString:
+          type: string
+        name:
+          type: string
+        productId:
+          type: string
+        warehouseId:
+          type: string
