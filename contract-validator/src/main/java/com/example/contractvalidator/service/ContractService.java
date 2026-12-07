@@ -24,13 +24,16 @@ public class ContractService {
 
     private final YamlParserService yamlParserService;
     private final ContractsProperties properties;
+    private final SnapshotRegistry snapshotRegistry;
 
     public ContractService(
             YamlParserService yamlParserService,
-            ContractsProperties properties) {
+            ContractsProperties properties,
+            SnapshotRegistry snapshotRegistry) {
 
         this.yamlParserService = yamlParserService;
         this.properties = properties;
+        this.snapshotRegistry = snapshotRegistry;
     }
 
     // -----------------------------
@@ -44,11 +47,11 @@ public class ContractService {
 
         String resolvedVersion =
                 (version == null || version.isBlank())
-                        ? defaultVersion(service, config)
+                        ? defaultVersion(service)
                         : version;
 
         Map<String, Object> oldContract =
-                loadSnapshot(service, config, resolvedVersion);
+                loadSnapshot(service, resolvedVersion);
 
         Map<String, Object> currentContract =
                 loadCurrentContract(service, config);
@@ -77,17 +80,19 @@ public class ContractService {
         return config;
     }
 
-    private String defaultVersion(
-            String service,
-            ContractsProperties.ServiceConfig config) {
+    // The oldest version that has a snapshot.
+    private String defaultVersion(String service) {
 
-        if (config.getSnapshots().isEmpty()) {
+        List<ContractsProperties.Snapshot> snapshots =
+                snapshotRegistry.snapshotsFor(service);
+
+        if (snapshots.isEmpty()) {
             throw new ResponseStatusException(
                     HttpStatus.NOT_FOUND,
-                    "No contract snapshots configured for: " + service);
+                    "No contract snapshots found for: " + service);
         }
 
-        return config.getSnapshots().get(0).getVersion();
+        return snapshots.get(0).getVersion();
     }
 
     // -----------------------------
@@ -96,18 +101,20 @@ public class ContractService {
 
     private Map<String, Object> loadSnapshot(
             String service,
-            ContractsProperties.ServiceConfig config,
             String version) {
 
+        List<ContractsProperties.Snapshot> snapshots =
+                snapshotRegistry.snapshotsFor(service);
+
         ContractsProperties.Snapshot snapshot =
-                config.getSnapshots().stream()
+                snapshots.stream()
                         .filter(s -> version.equals(s.getVersion()))
                         .findFirst()
                         .orElseThrow(() -> new ResponseStatusException(
                                 HttpStatus.NOT_FOUND,
                                 "No snapshot " + version + " for "
                                         + service + ". Available: "
-                                        + config.getSnapshots().stream()
+                                        + snapshots.stream()
                                         .map(ContractsProperties.Snapshot::getVersion)
                                         .toList()));
 
