@@ -17,8 +17,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ContractServiceTest {
 
     private final YamlParserService yaml = new YamlParserService();
+    private final ContractsProperties properties = new ContractsProperties();
     private final ContractService service =
-            new ContractService(yaml, new ContractsProperties());
+            new ContractService(yaml, properties, new SnapshotRegistry(properties));
 
     private List<String> compare(String oldYaml, String currentYaml) {
         Map<String, Object> oldContract = yaml.parse(oldYaml);
