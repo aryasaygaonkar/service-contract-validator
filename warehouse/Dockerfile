@@ -4,7 +4,7 @@ FROM eclipse-temurin:17-jre
 WORKDIR /app
 # 3. Copy the fat JAR from your Mac into the image, renamed to app.jar
 COPY warehouse-service/target/warehouse-service-*.jar app.jar
-# 4. Document that the app listens on 8083 (documentation only)
-EXPOSE 8083
+# 4. Document that the app listens on 8082 (documentation only)
+EXPOSE 8082
 # 5. The command that runs when a container starts
 ENTRYPOINT ["java", "-jar", "app.jar"]
