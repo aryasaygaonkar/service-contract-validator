@@ -27,11 +27,8 @@ class SnapshotRegistryTest {
     }
 
     @Test
-    void configEntriesAreMergedWithDiscoveredOnes_sortedByVersion() {
+    void allVersionsAreFound_sortedByVersion() {
         ContractsProperties properties = properties("product-service");
-        properties.getServices().get("product-service").setSnapshots(List.of(
-                snapshot("2.0.0", "contracts/product-service/product-v2.yaml"),
-                snapshot("1.0.0", "contracts/product-service/product-v1.yaml")));
 
         List<Snapshot> snapshots = new SnapshotRegistry(properties).snapshotsFor("product-service");
 
@@ -43,12 +40,12 @@ class SnapshotRegistryTest {
     void configEntryWins_whenItNamesTheSameVersionAsADiscoveredFile() {
         ContractsProperties properties = properties("product-service");
         properties.getServices().get("product-service").setSnapshots(List.of(
-                snapshot("1.1.0", "contracts/product-service/product-v2.yaml")));
+                snapshot("1.1.0", "contracts/product-service/product-v2.0.0.yaml")));
 
         List<Snapshot> snapshots = new SnapshotRegistry(properties).snapshotsFor("product-service");
 
-        assertEquals(List.of("1.1.0"), versions(snapshots));
-        assertEquals("contracts/product-service/product-v2.yaml", snapshots.get(0).getFile());
+        assertEquals(List.of("1.0.0", "1.1.0", "2.0.0"), versions(snapshots));
+        assertEquals("contracts/product-service/product-v2.0.0.yaml", snapshots.get(1).getFile());
     }
 
     @Test

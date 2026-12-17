@@ -67,6 +67,22 @@
 
     <build>
         <plugins>
+            <!-- Run Lombok explicitly during compilation. Newer JDKs (23+) no longer
+                 pick up annotation processors from the classpath automatically, so
+                 without this @Data / @AllArgsConstructor silently generate nothing. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                            <version>${lombok.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
