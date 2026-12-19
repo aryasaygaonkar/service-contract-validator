@@ -14,7 +14,7 @@ spec:
     spec:
       containers:
         - name: order
-          image: order-service:1.0.0
+          image: order-service:1.0.0-089d15a
           ports:
             - containerPort: 8081
           env:
