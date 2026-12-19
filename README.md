@@ -122,6 +122,48 @@ curl localhost:8090/contracts/product-service/validate?version=2.0.0
 
 To see a real failure, change `inStock` from `boolean` to `String` in `product/product-api`, bump the version in `product/pom.xml` to `2.0.0`, run `./mvnw clean install` in `product/`, restart `product-service`, and validate again. `order-service` is still pinned to `1.0.0`. (Skip the version bump and the `install` itself fails: the API no longer matches the snapshot already recorded for that version.)
 
+## Run on Kubernetes (kind)
+
+Each service has a `Dockerfile` (Java 17 JRE base image, copies the fat jar) and `k8s/` holds the manifests: a Deployment and a Service per app, with readiness and liveness probes on Actuator health, and `order-service` reaching the providers by Service name (`http://product:8083`) through environment variables.
+
+Images are tagged with the commit they were built from, so every deploy is a new revision that can be rolled back:
+
+```bash
+TAG=1.1.0-$(git rev-parse --short HEAD)          # commit first: the tag must match committed code
+cd product && ./mvnw clean install
+docker build -t product-service:$TAG .
+kind load docker-image product-service:$TAG --name shop
+# set image: product-service:$TAG in k8s/product.yaml, then:
+kubectl apply -f k8s
+kubectl rollout status deployment/product
+```
+
+`kubectl rollout history deployment/product` lists the revisions; `kubectl rollout undo deployment/product` returns to the previous one.
+
+## Monitoring
+
+Every service exposes Prometheus metrics at `/actuator/prometheus` (Micrometer, with latency histograms). `k8s/monitoring.yaml` runs Prometheus, which scrapes all three services every 5 seconds, and Grafana, with Prometheus pre-configured as its datasource.
+
+The dashboard in `k8s/dashboards/golden-signals.json` (Grafana: Dashboards → New → Import) shows the golden signals, with probe and scrape traffic filtered out (`uri!~"/actuator.*"`):
+
+| Panel | Query |
+| --- | --- |
+| Traffic | `sum by (instance, uri, status) (rate(http_server_requests_seconds_count{uri!~"/actuator.*"}[1m]))` |
+| Error rate | share of requests returning 5xx (`or vector(0)` keeps it at 0 when there are none) |
+| p95 latency | `histogram_quantile(0.95, sum by (le, instance, uri) (rate(http_server_requests_seconds_bucket{uri!~"/actuator.*"}[1m])))` |
+| Saturation | `sum by (instance) (process_cpu_usage)` |
+
+```bash
+kubectl port-forward service/prometheus 9090:9090   # Status → Target health
+kubectl port-forward service/grafana 3000:3000      # admin / admin on first login
+```
+
+### A product-service outage on the dashboard
+
+![Error rate at 100% while product-service was down, back to 0 after it was scaled up](docs/product-outage-recovery.png)
+
+`product-service` was scaled to zero (`kubectl scale deployment/product --replicas=0`) under steady order traffic. Every order then failed with 502, so the error rate (purple) sat at 1.0 (100%) and only the `/orders 502` series remained. After scaling it back to one replica, the error rate fell to 0 and the 200 and 404 series returned within about a minute, once the new pod passed its readiness probe. The p95 for `/orders` (dark purple) sat around 2 s during the outage, with a spike to about 23 s just before this window, because order-service's HTTP client had no timeout and requests hung waiting for the missing service.
+
 ## Adding another service
 
 1. Make sure it exposes `/v3/api-docs` (for example with springdoc).
