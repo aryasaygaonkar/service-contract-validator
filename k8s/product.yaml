@@ -14,7 +14,7 @@ spec:
     spec:
        containers:
          - name: product
-           image: product-service:1.1.0-089d15a
+           image: product-service:1.1.0-95fafc0
            ports:
              - containerPort: 8083
            readinessProbe:
